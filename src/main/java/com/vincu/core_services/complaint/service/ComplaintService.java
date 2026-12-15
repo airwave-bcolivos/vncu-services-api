@@ -2,6 +2,7 @@ package com.vincu.core_services.complaint.service;
 
 import com.vincu.core_services.complaint.domain.Complaint;
 import com.vincu.core_services.complaint.domain.ComplaintStatus;
+import com.vincu.core_services.complaint.dto.AdminComplaintResponse;
 import com.vincu.core_services.complaint.dto.ComplaintRequest;
 import com.vincu.core_services.complaint.dto.ComplaintResponse;
 import com.vincu.core_services.complaint.repository.ComplaintRepository;
@@ -96,6 +97,22 @@ public class ComplaintService {
         return toResponsePage(result);
     }
 
+    public PageResponse<AdminComplaintResponse> getUnattendedComplaints(int page, int size) {
+        Page<Complaint> result = complaintRepository.findByStatusAndUser_RoleIn(
+                ComplaintStatus.RECEIVED, List.of("CLIENT", "TECHNICIAN"), buildPageable(page, size));
+        Map<UUID, String> names = resolveNames(result.getContent());
+
+        return PageResponse.from(result.map(complaint -> new AdminComplaintResponse(
+                complaint.getComplaintId(),
+                names.get(complaint.getUserId()),
+                complaint.getUser().getRole(),
+                complaint.getTitle(),
+                complaint.getDescription(),
+                complaint.getStatus(),
+                complaint.getCreatedAt()
+        )));
+    }
+
     // Un solo usuario (para el POST)
     private String resolveName(User user) {
         return switch (user.getRole()) {
@@ -148,6 +165,6 @@ public class ComplaintService {
     private Pageable buildPageable(int page, int size) {
         int safePage = Math.max(page, 0);
         int safeSize = Math.clamp(size, 1, MAX_PAGE_SIZE);
-        return PageRequest.of(safePage, safeSize, Sort.by("createdAt").descending());
+        return PageRequest.of(safePage, safeSize, Sort.by("createdAt", "complaintId").descending());
     }
 }

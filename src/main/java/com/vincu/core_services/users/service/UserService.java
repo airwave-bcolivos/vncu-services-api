@@ -2,12 +2,15 @@ package com.vincu.core_services.users.service;
 
 import lombok.extern.log4j.Log4j2;
 
+import com.vincu.core_services.specialty.SpecialtyService;
 import com.vincu.core_services.users.domain.ClientProfile;
 import com.vincu.core_services.users.domain.DocumentType;
 import com.vincu.core_services.users.domain.TechnicianProfile;
 import com.vincu.core_services.users.domain.User;
 import com.vincu.core_services.users.dto.ClientRegisterRequest;
 import com.vincu.core_services.users.dto.TechnicianRegisterRequest;
+import com.vincu.core_services.users.dto.ValidateDniRequest;
+import com.vincu.core_services.users.dto.ValidateDniResponse;
 import com.vincu.core_services.users.repository.ClientProfileRepository;
 import com.vincu.core_services.users.repository.DocumentRepository;
 import com.vincu.core_services.users.repository.TechnicianProfileRepository;
@@ -27,11 +30,29 @@ public class UserService {
     private final TechnicianProfileRepository technicianProfileRepository;
     private final DocumentRepository documentRepository;
     private final PasswordEncoder passwordEncoder;
+    private final ApiPeruDniService apiPeruDniService;
+    private final SpecialtyService specialties;
+
+    public ValidateDniResponse validateDni(ValidateDniRequest request) {
+        return apiPeruDniService.checkDniAndIdentity(
+                request.dni(),
+                request.names(),
+                request.lastname(),
+                request.secondLastname()
+        );
+    }
 
     @Transactional
     public void registerClient(ClientRegisterRequest request) {
         validateEmail(request.email());
         DocumentType docType = getDocumentType(request.documentTypeCode());
+        validateDocumentForRegistration(
+                docType,
+                request.documentId(),
+                request.names(),
+                request.lastname(),
+                request.secondLastname()
+        );
 
         User user = new User();
         user.setEmail(request.email());
@@ -56,6 +77,15 @@ public class UserService {
         // 1. Reutilizamos las validaciones privadas
         validateEmail(request.email());
         DocumentType docType = getDocumentType(request.documentTypeCode());
+        validateDocumentForRegistration(
+                docType,
+                request.documentId(),
+                request.names(),
+                request.lastname(),
+                request.secondLastname()
+        );
+
+        String specialtyCode = specialties.requireActive(request.specialty()).code();
 
         // 2. Crear usuario base con rol específico
         User user = new User();
@@ -72,7 +102,7 @@ public class UserService {
         profile.setSecondLastname(request.secondLastname());
         profile.setDocumentType(docType);
         profile.setDocumentId(request.documentId());
-        profile.setSpecialty(request.specialty()); // Campo exclusivo
+        profile.setSpecialty(specialtyCode);
         profile.setBioDescription(request.bioDescription()); // Campo exclusivo
 
         technicianProfileRepository.save(profile);
@@ -87,5 +117,16 @@ public class UserService {
     private DocumentType getDocumentType(String documentTypeCode) {
         return documentRepository.findByCode(documentTypeCode)
                 .orElseThrow(() -> new IllegalArgumentException("Tipo de documento no válido."));
+    }
+
+    private void validateDocumentForRegistration(
+            DocumentType docType,
+            String documentId,
+            String names,
+            String lastname,
+            String secondLastname) {
+        if ("DNI".equalsIgnoreCase(docType.getCode())) {
+            apiPeruDniService.assertValidDniAndIdentity(documentId, names, lastname, secondLastname);
+        }
     }
 }

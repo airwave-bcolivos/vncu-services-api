@@ -1,5 +1,6 @@
 package com.vincu.core_services.users.service;
 
+import com.vincu.core_services.specialty.SpecialtyService;
 import com.vincu.core_services.users.domain.TechnicianProfile;
 import com.vincu.core_services.users.dto.TechnicianProfileResponse;
 import com.vincu.core_services.users.repository.TechnicianProfileRepository;
@@ -17,6 +18,7 @@ import java.util.UUID;
 public class TechnicianService {
 
     private final TechnicianProfileRepository technicianProfileRepository;
+    private final SpecialtyService specialties;
 
     public TechnicianProfileResponse getProfile(UUID userId) {
         return toResponse(findProfile(userId));
@@ -43,7 +45,7 @@ public class TechnicianService {
                 p.getDocumentType().getCode(),
                 p.getDocumentType().getName(),
                 p.getDocumentId(),
-                p.getSpecialty(),
+                specialties.displayName(p.getSpecialty()),
                 p.getBioDescription(),
                 p.getIsActive(),
                 p.getAverageRating(),

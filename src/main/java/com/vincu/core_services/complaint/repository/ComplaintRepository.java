@@ -9,6 +9,7 @@ import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.stereotype.Repository;
 
+import java.util.Collection;
 import java.util.UUID;
 
 @NullMarked
@@ -25,6 +26,9 @@ public interface ComplaintRepository extends JpaRepository<Complaint, UUID> {
     //filtro por estado
     @EntityGraph(attributePaths = "user")
     Page<Complaint> findByStatus(ComplaintStatus status, Pageable pageable);
+
+    @EntityGraph(attributePaths = "user")
+    Page<Complaint> findByStatusAndUser_RoleIn(ComplaintStatus status, Collection<String> roles, Pageable pageable);
 
     @Override
     @EntityGraph(attributePaths = "user")

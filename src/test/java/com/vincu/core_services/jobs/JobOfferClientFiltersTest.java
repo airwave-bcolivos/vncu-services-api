@@ -4,7 +4,7 @@ import com.vincu.core_services.jobs.domain.JobStatus;
 import com.vincu.core_services.jobs.dto.JobOfferSummaryResponse;
 import com.vincu.core_services.jobs.dto.PageResponse;
 import com.vincu.core_services.jobs.service.JobOfferService;
-import com.vincu.core_services.users.domain.Specialty;
+import com.vincu.core_services.users.service.ApiPeruDniService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -18,6 +18,7 @@ import org.springframework.data.domain.Sort;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.annotation.Transactional;
@@ -32,6 +33,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -58,6 +60,7 @@ class JobOfferClientFiltersTest {
     @Autowired private JdbcTemplate jdbc;
     @Autowired private EntityManager entityManager;
     @Autowired private MockMvc mvc;
+    @MockitoBean private ApiPeruDniService apiPeruDniService;
 
     private UUID clientId;
     private UUID otherClient;
@@ -68,32 +71,132 @@ class JobOfferClientFiltersTest {
         documentType = UUID.randomUUID();
         jdbc.update("INSERT INTO document_type (document_type_id, name, code) VALUES (?, 'DNI', 'DNI')",
                 documentType);
+        jdbc.update("""
+                INSERT INTO specialties (id, code, name, name_key, is_active, created_at, updated_at)
+                VALUES (?, 'GASFITERO', 'Gasfitero', 'gasfitero', TRUE, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP),
+                       (?, 'PINTURA', 'Pintura', 'pintura', TRUE, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+                """, UUID.randomUUID(), UUID.randomUUID());
         clientId = createClient(documentType);
         otherClient = createClient(documentType);
         jdbc.update("INSERT INTO ubigeo_departments (id, name) VALUES ('15', 'Lima departamento')");
         jdbc.update("INSERT INTO ubigeo_provinces (id, department_id, name) VALUES ('1501', '15', 'Lima provincia')");
         jdbc.update("INSERT INTO ubigeo_districts (id, province_id, name) VALUES ('150101', '1501', 'Lima')");
 
-        offer(clientId, "first", "2026-11-05T00:00:00", "100", Specialty.GASFITERO, JobStatus.OPEN);
-        offer(clientId, "last", "2026-11-05T23:59:59.999999", "200", Specialty.GASFITERO, JobStatus.OPEN);
-        offer(clientId, "older", "2026-11-04T23:59:59", "300", Specialty.GASFITERO, JobStatus.OPEN);
-        offer(clientId, "newer", "2026-11-06T00:00:00", "50", Specialty.GASFITERO, JobStatus.OPEN);
-        offer(clientId, "specialty", "2026-11-05T12:00:00", "150", Specialty.PINTURA, JobStatus.OPEN);
-        offer(clientId, "state", "2026-11-05T12:00:00", "150", Specialty.GASFITERO, JobStatus.COMPLETED);
-        offer(clientId, "budget", "2026-11-05T12:00:00", "201", Specialty.GASFITERO, JobStatus.OPEN);
-        offer(otherClient, "other client", "2026-11-05T12:00:00", "150", Specialty.GASFITERO, JobStatus.OPEN);
+        offer(clientId, "first", "2026-11-05T00:00:00", "100", "GASFITERO", JobStatus.OPEN);
+        offer(clientId, "last", "2026-11-05T23:59:59.999999", "200", "GASFITERO", JobStatus.OPEN);
+        offer(clientId, "older", "2026-11-04T23:59:59", "300", "GASFITERO", JobStatus.OPEN);
+        offer(clientId, "newer", "2026-11-06T00:00:00", "50", "GASFITERO", JobStatus.OPEN);
+        offer(clientId, "specialty", "2026-11-05T12:00:00", "150", "PINTURA", JobStatus.OPEN);
+        offer(clientId, "state", "2026-11-05T12:00:00", "150", "GASFITERO", JobStatus.COMPLETED);
+        offer(clientId, "budget", "2026-11-05T12:00:00", "201", "GASFITERO", JobStatus.OPEN);
+        offer(otherClient, "other client", "2026-11-05T12:00:00", "150", "GASFITERO", JobStatus.OPEN);
 
     }
 
     @Test
     void combinesFiltersWithInclusiveDateAndBudgetBounds() {
         var result = service.getOffersByClient(clientId.toString(), LocalDate.of(2026, 11, 5),
-                LocalDate.of(2026, 11, 5), Specialty.GASFITERO, new BigDecimal("100"),
+                LocalDate.of(2026, 11, 5), "GASFITERO", new BigDecimal("100"),
                 new BigDecimal("200"), JobStatus.OPEN, "createdAt", Sort.Direction.ASC, 0, 10);
 
         assertThat(result.content()).extracting(JobOfferSummaryResponse::title).containsExactly("first", "last");
         assertThat(result.totalElements()).isEqualTo(2);
         assertThat(result.content()).extracting(JobOfferSummaryResponse::ubigeoDistrictName).containsOnly("Lima");
+    }
+
+    @Test
+    void managesSpecialtiesAndKeepsHistoricalJobsAfterDeactivation() throws Exception {
+        String path = "/api/v1/admin/specialties";
+        String admin = login(createUser("ADMIN"));
+        String client = login(clientId);
+        mvc.perform(get(path)).andExpect(status().isUnauthorized());
+        mvc.perform(withToken(get(path), client)).andExpect(status().isForbidden());
+        mvc.perform(withToken(post(path).contentType(MediaType.APPLICATION_JSON).content("{\"name\":\"Tapicería\"}"), client))
+                .andExpect(status().isForbidden());
+
+        var created = mvc.perform(withToken(post(path).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"  Acabados   finos  \"}"), admin))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.name").value("Acabados finos"))
+                .andExpect(jsonPath("$.code").value("ACABADOS_FINOS")).andReturn();
+        String id = JSON.readTree(created.getResponse().getContentAsString()).path("id").asText();
+        mvc.perform(get("/api/v1/specialties")).andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].code").value("ACABADOS_FINOS"));
+        mvc.perform(withToken(post(path).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"acabados  FINOS\"}"), admin))
+                .andExpect(status().isConflict());
+
+        String body = """
+                {"clientId":"%s","title":"Restauración","specialty":"  acabados FINOS ",
+                 "description":"Trabajo de prueba","maxBudget":100,"ubigeoDistrictId":"150101",
+                 "specificAddress":"Dirección","latitude":0,"longitude":0}
+                """.formatted(clientId);
+        var posted = mvc.perform(post("/api/v1/jobs").contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.specialty").value("Acabados finos")).andReturn();
+        entityManager.flush();
+        String jobId = JSON.readTree(posted.getResponse().getContentAsString()).path("id").asText();
+        assertThat(jdbc.queryForObject("SELECT specialty FROM job_offers WHERE id = ?", String.class, UUID.fromString(jobId)))
+                .isEqualTo("ACABADOS_FINOS");
+
+        mvc.perform(withToken(put(path + "/{id}", id).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"Restauración fina\"}"), admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.code").value("ACABADOS_FINOS"));
+        mvc.perform(withToken(post(path).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"RESTAURACIÓN FINA\"}"), admin))
+                .andExpect(status().isConflict());
+        mvc.perform(withToken(delete(path + "/{id}", id), admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.action").value("DEACTIVATED"));
+        mvc.perform(get("/api/v1/specialties")).andExpect(jsonPath("$[?(@.code == 'ACABADOS_FINOS')]").isEmpty());
+        mvc.perform(get("/api/v1/jobs/open").param("specialty", "Restauración fina"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.content[0].specialty").value("Restauración fina"));
+        mvc.perform(get("/api/v1/jobs/{id}", jobId))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.specialty").value("Restauración fina"));
+        mvc.perform(post("/api/v1/jobs").contentType(MediaType.APPLICATION_JSON)
+                        .content(body.replace("  acabados FINOS ", "ACABADOS_FINOS")))
+                .andExpect(status().isBadRequest());
+        mvc.perform(post("/api/v1/users/register/technician").contentType(MediaType.APPLICATION_JSON).content("""
+                {"email":"inactive@example.com","password":"test","names":"Test","lastname":"Tech",
+                 "documentTypeCode":"DNI","documentId":"12345678","specialty":"ACABADOS_FINOS","bioDescription":"Prueba"}
+                """)).andExpect(status().isBadRequest());
+        mvc.perform(withToken(put(path + "/{id}", id).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"Restauración fina\",\"active\":true}"), admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.active").value(true));
+
+        String unusedId = jdbc.queryForObject("SELECT id FROM specialties WHERE code='PINTURA'", UUID.class).toString();
+        jdbc.update("DELETE FROM job_offers WHERE specialty='PINTURA'");
+        mvc.perform(withToken(delete(path + "/{id}", unusedId), admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.action").value("DELETED"));
+        mvc.perform(withToken(delete(path + "/{id}", unusedId), admin)).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void onlyAdminCanListAndPermanentlyDeletePublications() throws Exception {
+        String path = "/api/v1/admin/jobs";
+        UUID job = jdbc.queryForObject("SELECT id FROM job_offers WHERE title = 'state'", UUID.class);
+        offer(otherClient, "canceled", "2026-11-07T00:00:00", "100", "GASFITERO", JobStatus.CANCELED);
+        offer(clientId, "in progress", "2026-11-01T00:00:00", "100", "GASFITERO", JobStatus.IN_PROGRESS);
+        String admin = login(createUser("ADMIN"));
+
+        mvc.perform(get(path)).andExpect(status().isUnauthorized());
+        mvc.perform(delete(path + "/{id}", job)).andExpect(status().isUnauthorized());
+        for (var account : java.util.List.of(clientId, createUser("TECHNICIAN"))) {
+            String token = login(account);
+            mvc.perform(withToken(get(path), token)).andExpect(status().isForbidden());
+            mvc.perform(withToken(delete(path + "/{id}", job), token)).andExpect(status().isForbidden());
+        }
+        mvc.perform(withToken(get(path).param("size", "1"), admin))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements").value(10))
+                .andExpect(jsonPath("$.content[0].title").value("canceled"))
+                .andExpect(jsonPath("$.content[0].clientName").value("Test Client"))
+                .andExpect(jsonPath("$.content[0].status").value("CANCELED"));
+        mvc.perform(withToken(get(path).param("page", "9").param("size", "1"), admin))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content[0].status").value("IN_PROGRESS"));
+        mvc.perform(withToken(delete(path + "/{id}", job), admin)).andExpect(status().isNoContent());
+        mvc.perform(withToken(delete(path + "/{id}", job), admin)).andExpect(status().isNotFound());
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM job_offers WHERE id = ?", Long.class, job)).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM users WHERE id = ?", Long.class, clientId)).isEqualTo(1);
     }
 
     @ParameterizedTest
@@ -413,12 +516,12 @@ class JobOfferClientFiltersTest {
         return id;
     }
 
-    private void offer(UUID owner, String title, String createdAt, String budget, Specialty specialty, JobStatus status) {
+    private void offer(UUID owner, String title, String createdAt, String budget, String specialty, JobStatus status) {
         jdbc.update("""
                 INSERT INTO job_offers (id, client_id, title, specialty, description, max_budget, status,
                     ubigeo_district_id, specific_address, latitude, longitude, created_at)
                 VALUES (?, ?, ?, ?, 'Test', ?, ?, '150101', 'Test address', 0, 0, ?)
-                """, UUID.randomUUID(), owner, title, specialty.name(), new BigDecimal(budget), status.name(),
+                """, UUID.randomUUID(), owner, title, specialty, new BigDecimal(budget), status.name(),
                 java.sql.Timestamp.valueOf(createdAt.replace('T', ' ')));
     }
 }

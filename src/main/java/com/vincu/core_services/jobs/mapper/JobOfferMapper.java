@@ -16,12 +16,12 @@ import java.util.UUID;
 @Component
 public class JobOfferMapper {
 
-    public JobOfferResponse toResponse(JobOffer saved, ClientProfile client) {
+    public JobOfferResponse toResponse(JobOffer saved, String specialtyName, ClientProfile client) {
         return new JobOfferResponse(
                 saved.getId(),
                 saved.getClientId(),
                 saved.getTitle(),
-                saved.getSpecialty(),
+                specialtyName,
                 saved.getDescription(),
                 saved.getMaxBudget(),
                 saved.getStatus(),
@@ -34,16 +34,12 @@ public class JobOfferMapper {
         );
     }
 
-    public JobOfferSummaryResponse toSummary(JobOffer o) {
-        return toSummary(o, null);
-    }
-
-    public JobOfferSummaryResponse toSummary(JobOffer o, Long diagnosticOfferCount) {
+    public JobOfferSummaryResponse toSummary(JobOffer o, String specialtyName, Long diagnosticOfferCount) {
         ClientProfile client = o.getClient();
         return new JobOfferSummaryResponse(
                 o.getId().toString(),
                 o.getTitle(),
-                o.getSpecialty(),
+                specialtyName,
                 o.getMaxBudget(),
                 o.getStatus(),
                 o.getUbigeoDistrictId(),
@@ -55,7 +51,7 @@ public class JobOfferMapper {
         );
     }
 
-    public JobOfferDetailResponse toDetail(JobOffer jobOffer, UUID viewerId, boolean diagnosticOfferSubmitted) {
+    public JobOfferDetailResponse toDetail(JobOffer jobOffer, String specialtyName, UUID viewerId, boolean diagnosticOfferSubmitted) {
         // TODO: Pensar como hacer para que no falle cuando se agregue el administrador (id admin)
         boolean isOwner = viewerId != null && jobOffer.getClientId().equals(viewerId);
         boolean isAssignedTechnician = viewerId != null
@@ -92,7 +88,7 @@ public class JobOfferMapper {
                 jobOffer.getTechnicianId(),
                 technicianName,
                 jobOffer.getTitle(),
-                jobOffer.getSpecialty(),
+                specialtyName,
                 jobOffer.getDescription(),
                 jobOffer.getMaxBudget(),
                 jobOffer.getStatus(),
