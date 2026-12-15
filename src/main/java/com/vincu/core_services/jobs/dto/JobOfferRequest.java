@@ -1,6 +1,5 @@
 package com.vincu.core_services.jobs.dto;
 
-import com.vincu.core_services.users.domain.Specialty;
 import jakarta.validation.constraints.*;
 
 import java.math.BigDecimal;
@@ -14,8 +13,8 @@ public record JobOfferRequest(
         @Size(max = 150, message = "El título no puede superar los 150 caracteres")
         String title,
 
-        @NotNull(message = "El oficio es obligatorio")
-        Specialty specialty,
+        @NotBlank(message = "El oficio es obligatorio")
+        String specialty,
 
         @NotBlank(message = "La descripción es obligatoria")
         String description,

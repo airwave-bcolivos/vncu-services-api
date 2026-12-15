@@ -6,12 +6,13 @@ import com.vincu.core_services.jobs.dto.*;
 import com.vincu.core_services.jobs.mapper.JobOfferMapper;
 import com.vincu.core_services.jobs.repository.DiagnosticOfferRepository;
 import com.vincu.core_services.jobs.repository.JobOfferRepository;
+import com.vincu.core_services.specialty.SpecialtyService;
 import com.vincu.core_services.ubigeo.repository.UbigeoDistrictRepository;
 import com.vincu.core_services.users.domain.ClientProfile;
-import com.vincu.core_services.users.domain.Specialty;
 import com.vincu.core_services.users.repository.ClientProfileRepository;
 import com.vincu.core_services.users.repository.TechnicianProfileRepository;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
@@ -24,6 +25,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 import static com.vincu.core_services.jobs.domain.DiagnosticOfferStatus.PENDING;
@@ -42,13 +44,15 @@ public class JobOfferService {
     private final ClientProfileRepository clientProfileRepository;
     private final UbigeoDistrictRepository ubigeoDistrictRepository;
     private final NominatimGeocodingService geocodingService;
+    private final SpecialtyService specialties;
 
     public JobOfferService(JobOfferMapper jobOfferMapper,
                            TechnicianProfileRepository techinicianRepository,
                            JobOfferRepository jobOfferRepository,
                            DiagnosticOfferRepository diagnosticOfferRepository,
                            ClientProfileRepository clientProfileRepository,
-                           UbigeoDistrictRepository ubigeoDistrictRepository, NominatimGeocodingService geocodingService) {
+                           UbigeoDistrictRepository ubigeoDistrictRepository, NominatimGeocodingService geocodingService,
+                           SpecialtyService specialties) {
         this.jobOfferMapper = jobOfferMapper;
         this.techinicianRepository = techinicianRepository;
         this.jobOfferRepository = jobOfferRepository;
@@ -56,10 +60,11 @@ public class JobOfferService {
         this.clientProfileRepository = clientProfileRepository;
         this.ubigeoDistrictRepository = ubigeoDistrictRepository;
         this.geocodingService = geocodingService;
+        this.specialties = specialties;
     }
 
     public PageResponse<JobOfferSummaryResponse> getOpenOffers(
-            Specialty specialty, String districtId, BigDecimal minRating, int page, int size) {
+            String specialty, String districtId, BigDecimal minRating, int page, int size) {
 
         Specification<JobOffer> spec =
                 (root, query, cb) -> cb.equal(root.get("status"), JobStatus.OPEN);
@@ -71,7 +76,8 @@ public class JobOfferService {
         }
 
         if (specialty != null) {
-            spec = spec.and((root, query, cb) -> cb.equal(root.get("specialty"), specialty));
+            String code = specialties.resolveCode(specialty);
+            spec = spec.and((root, query, cb) -> cb.equal(root.get("specialty"), code));
         }
         if (districtId != null && !districtId.isBlank()) {
             String id = districtId.trim();
@@ -82,13 +88,10 @@ public class JobOfferService {
                     cb.greaterThanOrEqualTo(root.get("client").get("averageRating"), minRating));
         }
 
-        return PageResponse.from(
-                jobOfferRepository.findAll(spec, buildPageable(page, size))
-                        .map(jobOfferMapper::toSummary)
-        );
+        return summaries(jobOfferRepository.findAll(spec, buildPageable(page, size)), id -> null);
     }
 
-    public PageResponse<JobOfferSummaryResponse> getOffersByClient( String clientId, LocalDate createdFrom, LocalDate createdTo, Specialty specialty,
+    public PageResponse<JobOfferSummaryResponse> getOffersByClient( String clientId, LocalDate createdFrom, LocalDate createdTo, String specialty,
             BigDecimal minBudget, BigDecimal maxBudget, JobStatus status,
             String sortBy, Sort.Direction sortDirection, int page, int size) {
         if (createdFrom != null && createdTo != null && createdFrom.isAfter(createdTo)) {
@@ -122,7 +125,8 @@ public class JobOfferService {
                     cb.lessThan(root.get("createdAt"), createdTo.plusDays(1).atStartOfDay()));
         }
         if (specialty != null) {
-            spec = spec.and((root, query, cb) -> cb.equal(root.get("specialty"), specialty));
+            String code = specialties.resolveCode(specialty);
+            spec = spec.and((root, query, cb) -> cb.equal(root.get("specialty"), code));
         }
         if (minBudget != null) {
             spec = spec.and((root, query, cb) ->
@@ -143,12 +147,12 @@ public class JobOfferService {
         sort = sort.and(Sort.by("id"));
         var jobs = jobOfferRepository.findAll(spec, buildPageable(page, size, sort));
         if (jobs.isEmpty()) {
-            return PageResponse.from(jobs.map(jobOfferMapper::toSummary));
+            return summaries(jobs, id -> 0L);
         }
         var ids = jobs.getContent().stream().map(JobOffer::getId).toList();
         Map<UUID, Long> counts = diagnosticOfferRepository.countByJobIds(ids).stream().collect(Collectors.toMap(
                 DiagnosticOfferRepository.JobOfferCount::getJobId, DiagnosticOfferRepository.JobOfferCount::getTotal));
-        return PageResponse.from(jobs.map(job -> jobOfferMapper.toSummary(job, counts.getOrDefault(job.getId(), 0L))));
+        return summaries(jobs, id -> counts.getOrDefault(id, 0L));
     }
 
     // Visualización de trabajos por estado del trabajo por técnico
@@ -171,10 +175,7 @@ public class JobOfferService {
             spec = spec.and((root, query, cb) -> cb.equal(root.get("status"), status));
         }
 
-        return PageResponse.from(
-                jobOfferRepository.findAll(spec, buildPageable(page, size))
-                        .map(jobOfferMapper::toSummary)
-        );
+        return summaries(jobOfferRepository.findAll(spec, buildPageable(page, size)), id -> null);
     }
 
     public JobOfferDetailResponse getOfferDetail(UUID jobId, UUID viewerId, boolean technician) {
@@ -184,7 +185,7 @@ public class JobOfferService {
 
         boolean diagnosticOfferSubmitted = technician
                 && diagnosticOfferRepository.existsByJobOffer_IdAndTechnician_UserId(jobId, viewerId);
-        return jobOfferMapper.toDetail(offer, viewerId, diagnosticOfferSubmitted);
+        return jobOfferMapper.toDetail(offer, specialties.displayName(offer.getSpecialty()), viewerId, diagnosticOfferSubmitted);
     }
 
     @Transactional
@@ -241,10 +242,11 @@ public class JobOfferService {
             finalLon = coords.longitude();
         }
 
+        var specialty = specialties.requireActive(request.specialty());
         JobOffer offer = JobOffer.builder()
                 .clientId(request.clientId())
                 .title(request.title().trim())
-                .specialty(request.specialty())
+                .specialty(specialty.code())
                 .description(request.description().trim())
                 .maxBudget(request.maxBudget())
                 .ubigeoDistrictId(request.ubigeoDistrictId())
@@ -254,7 +256,14 @@ public class JobOfferService {
                 .build();
 
         JobOffer saved = jobOfferRepository.save(offer);
-        return jobOfferMapper.toResponse(saved, client);
+        return jobOfferMapper.toResponse(saved, specialty.name(), client);
+    }
+
+    private PageResponse<JobOfferSummaryResponse> summaries(Page<JobOffer> jobs, Function<UUID, Long> diagnosticCount) {
+        var names = specialties.displayNames(jobs.stream().map(JobOffer::getSpecialty).distinct().toList());
+        return PageResponse.from(jobs.map(job -> jobOfferMapper.toSummary(job,
+                names.getOrDefault(job.getSpecialty(), job.getSpecialty()),
+                diagnosticCount.apply(job.getId()))));
     }
 
     private Pageable buildPageable(int page, int size) {

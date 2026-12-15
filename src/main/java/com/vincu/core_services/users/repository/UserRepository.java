@@ -12,6 +12,12 @@ public interface UserRepository extends JpaRepository<User, UUID> {
     boolean existsByEmail(String email);
 
     @Query("""
+            select count(u) > 0 from User u
+            where u.id = :id and u.role = :role and (u.isActive = true or u.isActive is null)
+            """)
+    boolean existsActiveSession(UUID id, String role);
+
+    @Query("""
             select u.id as id, u.email as email, u.password as password,
                    u.role as role, u.isActive as active
             from User u

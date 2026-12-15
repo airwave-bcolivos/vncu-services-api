@@ -40,9 +40,8 @@ public class TechnicianProfile {
     @Column(name = "document_id", nullable = false, length = 50)
     private String documentId;
 
-    @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 100)
-    private Specialty specialty;
+    private String specialty;
 
     @Column(name = "bio_description", columnDefinition = "TEXT")
     private String bioDescription;

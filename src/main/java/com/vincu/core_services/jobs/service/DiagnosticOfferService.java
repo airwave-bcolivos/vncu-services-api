@@ -9,6 +9,7 @@ import com.vincu.core_services.jobs.dto.PageResponse;
 import com.vincu.core_services.jobs.dto.PendingDiagnosticJobResponse;
 import com.vincu.core_services.jobs.repository.DiagnosticOfferRepository;
 import com.vincu.core_services.jobs.repository.JobOfferRepository;
+import com.vincu.core_services.specialty.SpecialtyService;
 import com.vincu.core_services.users.repository.TechnicianProfileRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageRequest;
@@ -29,10 +30,14 @@ public class DiagnosticOfferService {
     private final JobOfferRepository jobs;
     private final DiagnosticOfferRepository offers;
     private final TechnicianProfileRepository technicians;
+    private final SpecialtyService specialties;
 
     public PageResponse<PendingDiagnosticJobResponse> listPendingJobs(UUID technicianId, int page, int size) {
         var pageable = PageRequest.of(Math.max(0, page), Math.min(50, Math.max(1, size)));
-        return PageResponse.from(offers.findSubmittedJobs(technicianId, PENDING, JobStatus.OPEN, pageable));
+        var jobs = offers.findSubmittedJobs(technicianId, PENDING, JobStatus.OPEN, pageable);
+        var names = specialties.displayNames(jobs.stream().map(PendingDiagnosticJobResponse::specialty).distinct().toList());
+        return PageResponse.from(jobs.map(job -> new PendingDiagnosticJobResponse(job.id(), job.title(),
+                names.getOrDefault(job.specialty(), job.specialty()), job.description(), job.createdAt())));
     }
 
     @Transactional

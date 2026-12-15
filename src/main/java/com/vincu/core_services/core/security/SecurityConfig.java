@@ -56,6 +56,8 @@ public class SecurityConfig {
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .oauth2ResourceServer(oauth -> oauth.jwt(jwt -> jwt.jwtAuthenticationConverter(authenticationConverter)))
                 .authorizeHttpRequests(auth -> auth
+                        .requestMatchers("/api/v1/admin/**", "/api/v1/complaints/all").hasRole("ADMIN")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/specialties").permitAll()
                         .requestMatchers(HttpMethod.POST, diagnosticOffers).hasRole("TECHNICIAN")
                         .requestMatchers(HttpMethod.GET, "/api/v1/jobs/diagnostic-offers/mine").hasRole("TECHNICIAN")
                         .requestMatchers(HttpMethod.GET, diagnosticOffers).hasRole("CLIENT")
@@ -69,6 +71,7 @@ public class SecurityConfig {
                         // POST /api/v1/users/register/technician
                         .requestMatchers(
                                 "/api/v1/users/register/**",
+                                "/api/v1/users/validate-dni",
                                 "/api/v1/auth/login",
                                 "/error",
                                 "/api/v1/jobs",

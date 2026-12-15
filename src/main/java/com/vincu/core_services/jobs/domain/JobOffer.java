@@ -2,7 +2,6 @@ package com.vincu.core_services.jobs.domain;
 
 import com.vincu.core_services.ubigeo.domain.UbigeoDistrict;
 import com.vincu.core_services.users.domain.ClientProfile;
-import com.vincu.core_services.users.domain.Specialty;
 import com.vincu.core_services.users.domain.TechnicianProfile;
 import jakarta.persistence.*;
 import lombok.*;
@@ -37,9 +36,8 @@ public class JobOffer {
     @Column(nullable = false, length = 150)
     private String title;
 
-    @Enumerated(EnumType.STRING)
-    @Column(nullable = false, length = 100) //traigo el enum de speciality
-    private Specialty specialty;
+    @Column(nullable = false, length = 100)
+    private String specialty;
 
     @Column(nullable = false, columnDefinition = "TEXT")
     private String description;

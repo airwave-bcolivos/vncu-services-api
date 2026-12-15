@@ -3,7 +3,6 @@ package com.vincu.core_services.jobs.web;
 import com.vincu.core_services.jobs.dto.*;
 import com.vincu.core_services.jobs.domain.JobStatus;
 import com.vincu.core_services.jobs.service.JobOfferService;
-import com.vincu.core_services.users.domain.Specialty;
 import jakarta.validation.Valid;
 import org.springframework.data.domain.Sort;
 import org.springframework.format.annotation.DateTimeFormat;
@@ -30,7 +29,7 @@ public class JobOfferController {
 
     @GetMapping("/open")
     public ResponseEntity<PageResponse<JobOfferSummaryResponse>> getOpenOffers(
-            @RequestParam(required = false) Specialty specialty,
+            @RequestParam(required = false) String specialty,
             @RequestParam(required = false) String districtId,
             @RequestParam(required = false) BigDecimal minRating,
             @RequestParam(defaultValue = "0") int page,
@@ -43,7 +42,7 @@ public class JobOfferController {
             @RequestParam String clientId,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate createdFrom,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate createdTo,
-            @RequestParam(required = false) Specialty specialty,
+            @RequestParam(required = false) String specialty,
             @RequestParam(required = false) BigDecimal minBudget,
             @RequestParam(required = false) BigDecimal maxBudget,
             @RequestParam(required = false) JobStatus status,
